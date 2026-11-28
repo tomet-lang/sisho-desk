@@ -8,7 +8,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
 use crate::ui;
-use sisho_desk_core::app::{ActiveTab, App};
+use sisho_desk_core::app::{ActiveTab, App, PendingConfirm};
 
 /// A vault in a fresh temporary place, removed when dropped.
 struct Vault(PathBuf);
@@ -74,7 +74,8 @@ fn the_explorer_lists_the_files_of_the_vault() {
     let mut app = app_on(&vault);
     let screen = draw_tab(&mut app, ActiveTab::Explorer, 120, 40);
 
-    assert!(screen.contains("Sisho Desk"), "{screen}");
+    assert!(screen.contains("sisho-desk"), "{screen}");
+    assert!(screen.contains("config: vault.config.tmt"), "{screen}");
     assert!(screen.contains("Workspace File Explorer"), "{screen}");
     assert!(screen.contains("alpha.tmt"), "{screen}");
     assert!(screen.contains("old.md"), "{screen}");
@@ -93,9 +94,12 @@ fn every_tab_has_its_own_panes() {
     ] {
         let screen = draw_tab(&mut app, tab, 120, 40);
         assert!(screen.contains(title), "{title:?} is missing:\n{screen}");
-        // The tab bar is on every screen.
-        assert!(screen.contains("1. Workspace Explorer"), "{screen}");
-        assert!(screen.contains("Quick Actions & Controls"), "{screen}");
+        // The unified tab bar and footer are on every screen.
+        assert!(screen.contains("[1] Explorer"), "{screen}");
+        assert!(screen.contains("[2] Migration"), "{screen}");
+        assert!(screen.contains("[3] Batch Meta"), "{screen}");
+        assert!(screen.contains("[4] Structural Grep"), "{screen}");
+        assert!(screen.contains("[?] Help"), "{screen}");
     }
 }
 
@@ -130,7 +134,8 @@ fn an_empty_vault_still_draws_every_tab() {
         ActiveTab::StructuralGrep,
     ] {
         let screen = draw_tab(&mut app, tab, 120, 40);
-        assert!(screen.contains("Quick Actions & Controls"), "{screen}");
+        assert!(screen.contains("[1] Explorer"), "{screen}");
+        assert!(screen.contains("0 documents"), "{screen}");
     }
 }
 
@@ -196,7 +201,47 @@ fn help_modal_renders_over_screen() {
     app.show_help = true;
     let screen = draw_tab(&mut app, ActiveTab::Explorer, 120, 40);
 
-    assert!(screen.contains("Keybindings & Help"), "{screen}");
+    assert!(screen.contains("Help — sisho-desk"), "{screen}");
     assert!(screen.contains("Navigation"), "{screen}");
     assert!(screen.contains("Explorer"), "{screen}");
+}
+
+#[test]
+fn confirm_modal_renders_over_screen() {
+    let vault = Vault::with_documents("confirm_test");
+    let mut app = app_on(&vault);
+    app.pending_confirm = Some(PendingConfirm {
+        message: "Convert selected files?".to_string(),
+    });
+    let screen = draw_tab(&mut app, ActiveTab::Migration, 120, 40);
+
+    assert!(screen.contains("Action Confirmation"), "{screen}");
+    assert!(screen.contains("Convert selected files?"), "{screen}");
+    assert!(screen.contains("[y / Enter]"), "{screen}");
+}
+
+#[test]
+fn inline_inputs_stay_visible_in_tab_bodies() {
+    let vault = Vault::with_documents("inline_inputs");
+    let mut app = app_on(&vault);
+
+    app.is_filtering_tree = true;
+    app.tree_filter_input = "alpha".to_string();
+    let explorer_screen = draw_tab(&mut app, ActiveTab::Explorer, 120, 40);
+    assert!(explorer_screen.contains("/ alpha"), "{explorer_screen}");
+
+    let batch_screen = draw_tab(&mut app, ActiveTab::BatchMeta, 120, 40);
+    assert!(
+        batch_screen.contains("Batch ::meta Input"),
+        "{batch_screen}"
+    );
+    assert!(batch_screen.contains("author"), "{batch_screen}");
+
+    app.query_tag_input = "note".to_string();
+    let structural_screen = draw_tab(&mut app, ActiveTab::StructuralGrep, 120, 40);
+    assert!(
+        structural_screen.contains("Structural Query & Replace"),
+        "{structural_screen}"
+    );
+    assert!(structural_screen.contains("note"), "{structural_screen}");
 }

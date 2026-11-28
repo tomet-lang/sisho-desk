@@ -6,13 +6,14 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
+    widgets::{List, ListItem, Paragraph, Wrap},
 };
+use sisho_tui::{KeyHint, Theme};
 
 use super::diff::generate_colored_diff;
 use sisho_desk_core::app::{App, FocusedPane};
 
-pub(super) fn render_migration_view(f: &mut Frame, app: &mut App, area: Rect) {
+pub(super) fn render_migration_view(f: &mut Frame, app: &mut App, area: Rect, theme: &Theme) {
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
@@ -46,15 +47,15 @@ pub(super) fn render_migration_view(f: &mut Frame, app: &mut App, area: Rect) {
 
                 Line::from(vec![
                     Span::raw(indent),
-                    Span::styled(checkbox, Style::default().fg(Color::Green)),
-                    Span::styled(icon, Style::default().fg(Color::Yellow)),
+                    Span::styled(checkbox, Style::default().fg(theme.success)),
+                    Span::styled(icon, Style::default().fg(theme.warning)),
                     Span::styled(
                         format!("{}/", node.name),
                         Style::default().add_modifier(Modifier::BOLD),
                     ),
                     Span::styled(
                         format!(" ({sel_count}/{total_count})"),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().fg(theme.muted),
                     ),
                 ])
             } else {
@@ -75,9 +76,9 @@ pub(super) fn render_migration_view(f: &mut Frame, app: &mut App, area: Rect) {
 
                 Line::from(vec![
                     Span::raw(indent),
-                    Span::styled(checkbox, Style::default().fg(Color::Green)),
+                    Span::styled(checkbox, Style::default().fg(theme.success)),
                     Span::raw(&node.name),
-                    Span::styled(status, Style::default().fg(Color::DarkGray)),
+                    Span::styled(status, Style::default().fg(theme.muted)),
                 ])
             };
 
@@ -94,14 +95,10 @@ pub(super) fn render_migration_view(f: &mut Frame, app: &mut App, area: Rect) {
         })
         .collect();
 
-    let file_list = List::new(visible_items).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(super::get_border_style(
-                app.focused_pane == FocusedPane::List,
-            ))
-            .title(" Migration Tree (.md -> .tmt) "),
-    );
+    let file_list = List::new(visible_items).block(theme.pane_block(
+        " Migration Tree (.md -> .tmt) ",
+        app.focused_pane == FocusedPane::List,
+    ));
     f.render_widget(file_list, chunks[0]);
 
     // Preview Pane
@@ -152,20 +149,24 @@ pub(super) fn render_migration_view(f: &mut Frame, app: &mut App, area: Rect) {
     }
 
     let preview = Paragraph::new(preview_lines)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(super::get_border_style(
-                    app.focused_pane == FocusedPane::Preview,
-                ))
-                .title(" Conversion Diff Preview (PageUp/Down to scroll) "),
-        )
+        .block(theme.pane_block(
+            " Conversion Diff Preview (PageUp/Down to scroll) ",
+            app.focused_pane == FocusedPane::Preview,
+        ))
         .scroll((app.preview_scroll, 0))
         .wrap(Wrap { trim: false });
     f.render_widget(preview, chunks[1]);
 }
 
-pub(super) fn migration_controls_info(_app: &App) -> String {
-    "[Space/Enter] Toggle File/Folder | [Left/Right] Expand/Collapse | [a] Toggle All | [e] Convert selected to .tmt"
-        .to_string()
+pub(super) fn migration_hints() -> &'static [KeyHint<'static>] {
+    const HINTS: &[KeyHint<'static>] = &[
+        KeyHint::new("1-4/Tab", "Tabs"),
+        KeyHint::new("Space/Enter", "Toggle"),
+        KeyHint::new("Left/Right", "Fold"),
+        KeyHint::new("a", "Toggle all"),
+        KeyHint::new("e", "Convert"),
+        KeyHint::new("?", "Help"),
+        KeyHint::new("q", "Quit"),
+    ];
+    HINTS
 }

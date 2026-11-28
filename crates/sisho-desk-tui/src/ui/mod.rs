@@ -1,20 +1,24 @@
 //! Ratatui UI Layout and widget rendering for Sisho Desk TUI.
 //!
-//! `draw` lays out the shared chrome (header/tabs, controls bar,
-//! footer, confirm modal -- this file) and delegates the main content
-//! area to a per-tab `render_*_view` function in this module's
-//! submodules (`explorer`/`migration`/`batch_meta`/`structural`).
-//! `render_controls` similarly delegates its per-tab hint text to each
-//! submodule's `*_controls_info`. `diff`/`highlight` hold
-//! tab-independent utilities (before/after diffing, `.tmt` syntax
+//! `draw` lays out the shared chrome (header/tabs, footer, modals --
+//! this file) using `sisho-tui` primitives (`Theme`, `ShellLayout`,
+//! `HeaderBar`, `FooterBar`, `ModalFrame`, `draw_help_modal`) and
+//! delegates the main content area to a per-tab `render_*_view`
+//! function in this module's submodules
+//! (`explorer`/`migration`/`batch_meta`/`structural`). `diff`/`highlight`
+//! hold tab-independent utilities (before/after diffing, `.tmt` syntax
 //! highlighting) shared across the tab-specific view functions.
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Tabs},
+    widgets::{Clear, Paragraph, Wrap},
+};
+use sisho_tui::{
+    FooterBar, HeaderBar, HelpRow, HelpSection, KeyHint, ModalFrame, ShellLayout, StatusLine,
+    TabItem, Theme, draw_help_modal,
 };
 
 use sisho_desk_core::app::{ActiveTab, App, PendingConfirm};
@@ -27,32 +31,54 @@ mod migration;
 mod structural;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3), // Header & Tabs
-            Constraint::Min(10),   // Main split content
-            Constraint::Length(3), // Input / Controls panel
-            Constraint::Length(1), // Footer status bar
-        ])
-        .split(f.area());
+    let theme = Theme::sisho();
+    let shell = ShellLayout::split(f.area());
 
-    render_header(f, app, chunks[0]);
+    let config_label = if let Some(path) = &app.printer_config_path {
+        let short = path
+            .strip_prefix(&app.dir_path)
+            .ok()
+            .and_then(|p| p.to_str())
+            .filter(|s| s.len() <= 24)
+            .map(str::to_string)
+            .or_else(|| {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| path.display().to_string());
+        format!("config: {short}")
+    } else {
+        "config: default".to_string()
+    };
+
+    HeaderBar::new("sisho-desk")
+        .context(config_label)
+        .tabs([
+            TabItem::new("1", "Explorer", app.active_tab == ActiveTab::Explorer),
+            TabItem::new("2", "Migration", app.active_tab == ActiveTab::Migration),
+            TabItem::new("3", "Batch Meta", app.active_tab == ActiveTab::BatchMeta),
+            TabItem::new(
+                "4",
+                "Structural Grep",
+                app.active_tab == ActiveTab::StructuralGrep,
+            ),
+        ])
+        .render(f, shell.header, &theme);
 
     match app.active_tab {
-        ActiveTab::Explorer => explorer::render_explorer_view(f, app, chunks[1]),
-        ActiveTab::Migration => migration::render_migration_view(f, app, chunks[1]),
-        ActiveTab::BatchMeta => batch_meta::render_batch_meta_view(f, app, chunks[1]),
-        ActiveTab::StructuralGrep => structural::render_structural_view(f, app, chunks[1]),
+        ActiveTab::Explorer => explorer::render_explorer_view(f, app, shell.body, &theme),
+        ActiveTab::Migration => migration::render_migration_view(f, app, shell.body, &theme),
+        ActiveTab::BatchMeta => batch_meta::render_batch_meta_view(f, app, shell.body, &theme),
+        ActiveTab::StructuralGrep => structural::render_structural_view(f, app, shell.body, &theme),
     }
 
-    render_controls(f, app, chunks[2]);
-    render_footer(f, app, chunks[3]);
+    render_footer(f, app, shell.footer, &theme);
 
     if let Some(confirm) = &app.pending_confirm {
-        render_confirm_modal(f, confirm, f.area());
+        render_confirm_modal(f, confirm, f.area(), &theme);
     } else if app.show_help {
-        render_help_modal(f, f.area());
+        render_help_modal(f, f.area(), &theme);
     }
 }
 
@@ -62,6 +88,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 /// percentage to report (the scan doesn't know the file count up front),
 /// so this renders a spinner plus a sweeping indeterminate bar instead.
 pub fn draw_loading(f: &mut Frame, tick: usize, message: &str) {
+    let theme = Theme::sisho();
     let area = f.area();
 
     let width = 54.min(area.width.saturating_sub(4)).max(20);
@@ -75,10 +102,7 @@ pub fn draw_loading(f: &mut Frame, tick: usize, message: &str) {
 
     f.render_widget(Clear, popup_area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(" Sisho Desk ")
-        .border_style(Style::default().fg(Color::Cyan));
+    let block = theme.pane_block(" sisho-desk ", true);
 
     const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
     let spinner = SPINNER[tick % SPINNER.len()];
@@ -102,12 +126,12 @@ pub fn draw_loading(f: &mut Frame, tick: usize, message: &str) {
         Line::from(Span::styled(
             format!("  {spinner} {message}"),
             Style::default()
-                .fg(Color::Yellow)
+                .fg(theme.warning)
                 .add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
             format!("  {bar}"),
-            Style::default().fg(Color::Cyan),
+            Style::default().fg(theme.primary),
         )),
     ];
 
@@ -115,204 +139,109 @@ pub fn draw_loading(f: &mut Frame, tick: usize, message: &str) {
     f.render_widget(p, popup_area);
 }
 
-fn get_border_style(is_focused: bool) -> Style {
-    if is_focused {
+/// Renders an inline labeled text field with an active cursor when `active` is true.
+pub(super) fn input_field_spans<'a>(
+    key: &'static str,
+    label: &'static str,
+    value: &'a str,
+    active: bool,
+    theme: &Theme,
+) -> Vec<Span<'a>> {
+    let label_style = if active {
         Style::default()
-            .fg(Color::Yellow)
+            .fg(theme.primary)
             .add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(Color::DarkGray)
-    }
-}
-
-fn render_header(f: &mut Frame, app: &App, area: Rect) {
-    let titles = vec![
-        " 1. Workspace Explorer ",
-        " 2. Migration (MD -> TM) ",
-        " 3. Batch Meta Editor ",
-        " 4. Structural Grep ",
-    ];
-
-    let config_title = if let Some(path) = &app.printer_config_path {
-        format!(" Sisho Desk (Config: {}) ", path.display())
+        Style::default().fg(theme.muted)
+    };
+    let value_style = if active {
+        Style::default().fg(Color::White)
     } else {
-        " Sisho Desk (Config: default) ".to_string()
+        Style::default().fg(theme.inactive_tab_fg)
     };
 
-    let tabs = Tabs::new(titles)
-        .block(Block::default().borders(Borders::ALL).title(config_title))
-        .select(app.active_tab as usize)
-        .style(Style::default().fg(Color::Cyan))
-        .highlight_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        );
-
-    f.render_widget(tabs, area);
-}
-
-/// A highlighted key hint such as `[e] ` in the controls bar.
-pub(super) fn key(label: &'static str) -> Span<'static> {
-    Span::styled(
-        label,
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD),
-    )
+    let mut spans = vec![
+        theme.key_span(format!("[{key}]")),
+        Span::styled(format!(" {label}: "), label_style),
+        Span::styled(value, value_style),
+    ];
+    if active {
+        spans.push(Span::styled("█", Style::default().fg(theme.primary)));
+    }
+    spans
 }
 
 /// The dimmed gutter for a zero-based line index, padded to `width` digits.
-pub(super) fn line_number_span(row_idx: usize, width: usize) -> Span<'static> {
+pub(super) fn line_number_span(row_idx: usize, width: usize, theme: &Theme) -> Span<'static> {
     Span::styled(
         format!("{:>width$} │ ", row_idx + 1),
-        Style::default().fg(Color::DarkGray),
+        Style::default().fg(theme.muted),
     )
 }
 
-fn render_controls(f: &mut Frame, app: &App, area: Rect) {
-    let line = match app.active_tab {
-        ActiveTab::Explorer => explorer::explorer_controls_info(app),
-        ActiveTab::Migration => Line::from(migration::migration_controls_info(app)),
-        ActiveTab::BatchMeta => Line::from(batch_meta::batch_meta_controls_info(app)),
-        ActiveTab::StructuralGrep => Line::from(structural::structural_controls_info(app)),
+fn render_footer(f: &mut Frame, app: &App, area: Rect, theme: &Theme) {
+    let hints: &[KeyHint<'static>] = match app.active_tab {
+        ActiveTab::Explorer => explorer::explorer_hints(app),
+        ActiveTab::Migration => migration::migration_hints(),
+        ActiveTab::BatchMeta => batch_meta::batch_meta_hints(app),
+        ActiveTab::StructuralGrep => structural::structural_hints(app),
     };
 
-    let p = Paragraph::new(line).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(" Quick Actions & Controls "),
-    );
-    f.render_widget(p, area);
-}
-
-fn render_footer(f: &mut Frame, app: &App, area: Rect) {
     let summary = app.workspace_summary();
-    let total_w = area.width as usize;
-    let left_len = app.status_message.chars().count() + 1;
-    let right_len = summary.chars().count() + 1;
-    let spaces = total_w.saturating_sub(left_len + right_len);
-    let pad = " ".repeat(spaces);
+    let status_text = format!("{summary} · {}", app.status_message);
 
-    let line = Line::from(vec![
-        Span::styled(
-            format!(" {}", app.status_message),
-            Style::default().fg(Color::Yellow),
-        ),
-        Span::raw(pad),
-        Span::styled(format!("{summary} "), Style::default().fg(Color::DarkGray)),
-    ]);
-    let p = Paragraph::new(line);
-    f.render_widget(p, area);
+    FooterBar::new()
+        .hints(hints)
+        .status(Some(StatusLine::info(status_text)))
+        .render(f, area, theme);
 }
 
-fn render_help_modal(f: &mut Frame, area: Rect) {
-    let width = 66.min(area.width.saturating_sub(4));
-    let height = 22.min(area.height.saturating_sub(2));
-
-    let popup_area = Rect {
-        x: area.x + (area.width.saturating_sub(width)) / 2,
-        y: area.y + (area.height.saturating_sub(height)) / 2,
-        width,
-        height,
-    };
-
-    f.render_widget(Clear, popup_area);
-
-    let block = Block::default()
-        .title(" Keybindings & Help (?, Esc or q to close) ")
-        .borders(Borders::ALL)
-        .border_style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        );
-
-    let key_style = Style::default()
-        .fg(Color::Yellow)
-        .add_modifier(Modifier::BOLD);
-    let sec_style = Style::default()
-        .fg(Color::Cyan)
-        .add_modifier(Modifier::BOLD);
-
-    let text = vec![
-        Line::from(Span::styled(" [Navigation]", sec_style)),
-        Line::from(vec![
-            Span::styled("  1-4         ", key_style),
-            Span::raw("Switch tabs (1: Explorer, 2: Migrate, 3: Meta, 4: Grep)"),
-        ]),
-        Line::from(vec![
-            Span::styled("  Tab / S-Tab ", key_style),
-            Span::raw("Next / previous tab"),
-        ]),
-        Line::from(vec![
-            Span::styled("  q / Ctrl+C  ", key_style),
-            Span::raw("Quit Sisho Desk"),
-        ]),
-        Line::from(vec![
-            Span::styled("  ?           ", key_style),
-            Span::raw("Toggle this help popup"),
-        ]),
-        Line::from(""),
-        Line::from(Span::styled(" [Explorer]", sec_style)),
-        Line::from(vec![
-            Span::styled("  j / k (↑/↓) ", key_style),
-            Span::raw("Navigate tree / scroll preview"),
-        ]),
-        Line::from(vec![
-            Span::styled("  Enter/Space ", key_style),
-            Span::raw("Expand or collapse directory"),
-        ]),
-        Line::from(vec![
-            Span::styled("  e / E       ", key_style),
-            Span::raw("In-place edit (TUI) / Open in $EDITOR"),
-        ]),
-        Line::from(vec![
-            Span::styled("  /           ", key_style),
-            Span::raw("Filter file tree by name or path (Esc clears)"),
-        ]),
-        Line::from(""),
-        Line::from(Span::styled(" [Editing & Modal]", sec_style)),
-        Line::from(vec![
-            Span::styled("  Ctrl+S      ", key_style),
-            Span::raw("Save changes in in-place editor"),
-        ]),
-        Line::from(vec![
-            Span::styled("  Esc         ", key_style),
-            Span::raw("Exit editor / clear filter / cancel action"),
-        ]),
-        Line::from(""),
-        Line::from(Span::styled(
-            "  Press [?], [Esc], or [Enter] to return.",
-            Style::default().fg(Color::DarkGray),
-        )),
+fn render_help_modal(f: &mut Frame, area: Rect, theme: &Theme) {
+    let sections = [
+        HelpSection::new(
+            "Navigation",
+            [
+                HelpRow::new(
+                    "1-4",
+                    "Switch tabs (1: Explorer, 2: Migration, 3: Batch Meta, 4: Structural Grep)",
+                ),
+                HelpRow::new("Tab / S-Tab", "Next / previous tab"),
+                HelpRow::new("q / Ctrl+C", "Quit sisho-desk"),
+                HelpRow::new("?", "Toggle this help popup"),
+            ],
+        ),
+        HelpSection::new(
+            "Explorer",
+            [
+                HelpRow::new("j / k (↑/↓)", "Navigate tree / scroll preview"),
+                HelpRow::new("Enter / Space", "Expand or collapse directory"),
+                HelpRow::new("e / E", "In-place edit (TUI) / Open in $EDITOR"),
+                HelpRow::new("/", "Filter file tree by name or path (Esc clears)"),
+            ],
+        ),
+        HelpSection::new(
+            "Editing & Modal",
+            [
+                HelpRow::new("Ctrl+S", "Save changes in in-place editor"),
+                HelpRow::new("Esc", "Exit editor / clear filter / cancel action"),
+            ],
+        ),
     ];
 
-    let p = Paragraph::new(text).block(block);
-    f.render_widget(p, popup_area);
+    draw_help_modal(
+        f,
+        area,
+        " Help — sisho-desk ",
+        &sections,
+        Some("Press [?], [Esc], [Enter], or [q] to return."),
+        theme,
+    );
 }
 
-fn render_confirm_modal(f: &mut Frame, confirm: &PendingConfirm, area: Rect) {
-    let block = Block::default()
-        .title(" Action Confirmation ")
-        .borders(Borders::ALL)
-        .border_style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        );
-
-    let width = 60.min(area.width.saturating_sub(4));
-    let height = 7.min(area.height.saturating_sub(2));
-
-    let popup_area = Rect {
-        x: area.x + (area.width.saturating_sub(width)) / 2,
-        y: area.y + (area.height.saturating_sub(height)) / 2,
-        width,
-        height,
-    };
-
-    f.render_widget(Clear, popup_area);
+fn render_confirm_modal(f: &mut Frame, confirm: &PendingConfirm, area: Rect, theme: &Theme) {
+    let inner = ModalFrame::new(" Action Confirmation ", 64, 30)
+        .border_color(theme.warning)
+        .render(f, area, theme);
 
     let text = vec![
         Line::from(""),
@@ -324,21 +253,24 @@ fn render_confirm_modal(f: &mut Frame, confirm: &PendingConfirm, area: Rect) {
         )),
         Line::from(""),
         Line::from(vec![
+            Span::raw("  "),
             Span::styled(
-                "  [y] ",
+                "[y / Enter] ",
                 Style::default()
-                    .fg(Color::Green)
+                    .fg(theme.success)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::raw("Confirm & Execute    "),
             Span::styled(
                 "[n / Esc] ",
-                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::raw("Cancel"),
         ]),
     ];
 
-    let p = Paragraph::new(text).block(block);
-    f.render_widget(p, popup_area);
+    let p = Paragraph::new(text).wrap(Wrap { trim: false });
+    f.render_widget(p, inner);
 }

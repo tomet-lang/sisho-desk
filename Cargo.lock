@@ -967,6 +967,7 @@ dependencies = [
  "crossterm",
  "ratatui",
  "sisho-desk-core",
+ "sisho-tui",
  "tomet-config",
  "tree-sitter",
  "tree-sitter-tomet",
@@ -975,11 +976,19 @@ dependencies = [
 [[package]]
 name = "sisho-sdk"
 version = "0.1.0"
-source = "git+https://github.com/tomet-lang/sisho.git#f885457b4ac36a71831e161c17f824b720bfcd5c"
+source = "git+https://github.com/tomet-lang/sisho.git#d660a8a8d6df907123f14328997b71c3e0bb7cfe"
 dependencies = [
  "jobserver-gate",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "sisho-tui"
+version = "0.1.0"
+source = "git+https://github.com/tomet-lang/sisho.git#d660a8a8d6df907123f14328997b71c3e0bb7cfe"
+dependencies = [
+ "ratatui",
 ]
 
 [[package]]

@@ -6,30 +6,33 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
+    widgets::{List, ListItem, Paragraph, Wrap},
 };
+use sisho_tui::{KeyHint, Theme};
 
 use super::highlight::highlight_source_file;
 use sisho_desk_core::app::{App, FocusedPane};
 
-pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
+pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect, theme: &Theme) {
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
         .split(area);
 
-    let list_height = chunks[0].height.saturating_sub(2) as usize;
+    let show_filter_bar = app.is_filtering_tree || !app.tree_filter_input.is_empty();
+    let list_height = chunks[0]
+        .height
+        .saturating_sub(2 + u16::from(show_filter_bar)) as usize;
     let preview_height = chunks[1].height.saturating_sub(2) as usize;
 
     app.adjust_tree_scrolloff(list_height);
     app.adjust_preview_scrolloff(preview_height);
 
     let vis_indices = app.visible_tree_indices();
-    let visible_height = chunks[0].height.saturating_sub(2) as usize;
     let visible_items: Vec<ListItem> = vis_indices
         .iter()
         .skip(app.tree_scroll_offset)
-        .take(visible_height)
+        .take(list_height)
         .enumerate()
         .map(|(i, &real_idx)| {
             let vis_idx = app.tree_scroll_offset + i;
@@ -45,7 +48,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
                 };
                 vec![
                     Span::raw(indent),
-                    Span::styled(icon, Style::default().fg(Color::Yellow)),
+                    Span::styled(icon, Style::default().fg(theme.warning)),
                     Span::styled(
                         format!("{}/", node.name),
                         Style::default()
@@ -56,8 +59,8 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
             } else if ext.eq_ignore_ascii_case("ctmt") {
                 vec![
                     Span::raw(indent),
-                    Span::styled("📦 ", Style::default().fg(Color::Yellow)),
-                    Span::styled(&node.name, Style::default().fg(Color::Yellow)),
+                    Span::styled("📦 ", Style::default().fg(theme.warning)),
+                    Span::styled(&node.name, Style::default().fg(theme.warning)),
                 ]
             } else if ext.eq_ignore_ascii_case("tmt") || ext.eq_ignore_ascii_case("tm") {
                 vec![
@@ -74,15 +77,15 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
                 let status = if converted { " (DONE)" } else { "" };
                 vec![
                     Span::raw(indent),
-                    Span::styled("📝 ", Style::default().fg(Color::Green)),
+                    Span::styled("📝 ", Style::default().fg(theme.success)),
                     Span::styled(&node.name, Style::default().fg(Color::White)),
-                    Span::styled(status, Style::default().fg(Color::DarkGray)),
+                    Span::styled(status, Style::default().fg(theme.muted)),
                 ]
             } else {
                 vec![
                     Span::raw(indent),
-                    Span::styled("📄 ", Style::default().fg(Color::DarkGray)),
-                    Span::styled(&node.name, Style::default().fg(Color::DarkGray)),
+                    Span::styled("📄 ", Style::default().fg(theme.muted)),
+                    Span::styled(&node.name, Style::default().fg(theme.muted)),
                 ]
             };
 
@@ -101,8 +104,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
 
     let tree_title = if !app.tree_filter_input.is_empty() {
         format!(
-            " Workspace Explorer (Filter: \"{}\" - {}/{} items) ",
-            app.tree_filter_input,
+            " Workspace Explorer ({}/{} items) ",
             vis_indices.len(),
             app.tree_nodes.len()
         )
@@ -110,15 +112,44 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
         " Workspace File Explorer (Press [/] to Filter) ".to_string()
     };
 
-    let file_list = List::new(visible_items).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(super::get_border_style(
-                app.focused_pane == FocusedPane::List,
-            ))
-            .title(tree_title),
+    let tree_block = theme.pane_block(
+        tree_title,
+        app.focused_pane == FocusedPane::List || app.is_filtering_tree,
     );
-    f.render_widget(file_list, chunks[0]);
+    let tree_inner = tree_block.inner(chunks[0]);
+    f.render_widget(tree_block, chunks[0]);
+
+    let list_area = if show_filter_bar {
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(1), Constraint::Min(1)])
+            .split(tree_inner);
+
+        let filter_line = if app.is_filtering_tree {
+            Line::from(vec![
+                Span::styled(
+                    "/ ",
+                    Style::default()
+                        .fg(theme.warning)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(&app.tree_filter_input, Style::default().fg(Color::White)),
+                Span::styled("█", Style::default().fg(theme.primary)),
+            ])
+        } else {
+            Line::from(vec![
+                Span::styled("Filter: ", Style::default().fg(theme.muted)),
+                Span::styled(&app.tree_filter_input, Style::default().fg(theme.warning)),
+                Span::styled(" (Esc clear)", Style::default().fg(theme.muted)),
+            ])
+        };
+        f.render_widget(Paragraph::new(filter_line), rows[0]);
+        rows[1]
+    } else {
+        tree_inner
+    };
+
+    f.render_widget(List::new(visible_items), list_area);
 
     // Preview Pane
     let mut preview_lines = Vec::new();
@@ -144,7 +175,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
         let num_width = total_lines.to_string().len().max(2);
 
         for (row_idx, line) in highlighted.into_iter().enumerate() {
-            let line_num_span = super::line_number_span(row_idx, num_width);
+            let line_num_span = super::line_number_span(row_idx, num_width, theme);
 
             if row_idx == editor.cursor_row {
                 let mut cursor_line_spans = vec![line_num_span];
@@ -175,7 +206,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
                             cursor_line_spans.push(Span::styled(
                                 c_char.to_string(),
                                 Style::default()
-                                    .bg(Color::Yellow)
+                                    .bg(theme.warning)
                                     .fg(Color::Black)
                                     .add_modifier(Modifier::BOLD),
                             ));
@@ -187,7 +218,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
                             cursor_line_spans.push(Span::styled(
                                 " ",
                                 Style::default()
-                                    .bg(Color::Yellow)
+                                    .bg(theme.warning)
                                     .fg(Color::Black)
                                     .add_modifier(Modifier::BOLD),
                             ));
@@ -203,7 +234,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
                     cursor_line_spans.push(Span::styled(
                         " ",
                         Style::default()
-                            .bg(Color::Yellow)
+                            .bg(theme.warning)
                             .fg(Color::Black)
                             .add_modifier(Modifier::BOLD),
                     ));
@@ -229,7 +260,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
                 preview_lines.push(Line::from(""));
                 preview_lines.push(Line::from(Span::styled(
                     "  Press [Enter] or [Space] to expand/collapse directory in the tree.",
-                    Style::default().fg(Color::DarkGray),
+                    Style::default().fg(theme.muted),
                 )));
             } else {
                 let file_size_str = std::fs::metadata(&node.path)
@@ -248,7 +279,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
                         );
 
                         for (row_idx, line) in highlighted.into_iter().enumerate() {
-                            let line_num_span = super::line_number_span(row_idx, num_width);
+                            let line_num_span = super::line_number_span(row_idx, num_width, theme);
                             let mut spans = vec![line_num_span];
                             spans.extend(line.spans);
                             preview_lines.push(Line::from(spans));
@@ -259,7 +290,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
                         preview_lines.push(Line::from(""));
                         preview_lines.push(Line::from(Span::styled(
                             "  (Binary or unreadable file)",
-                            Style::default().fg(Color::DarkGray),
+                            Style::default().fg(theme.muted),
                         )));
                     }
                 }
@@ -270,14 +301,7 @@ pub(super) fn render_explorer_view(f: &mut Frame, app: &mut App, area: Rect) {
     }
 
     let preview = Paragraph::new(preview_lines)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(super::get_border_style(
-                    app.focused_pane == FocusedPane::Preview,
-                ))
-                .title(title),
-        )
+        .block(theme.pane_block(title, app.focused_pane == FocusedPane::Preview))
         .scroll((app.preview_scroll, 0))
         .wrap(Wrap { trim: false });
     f.render_widget(preview, chunks[1]);
@@ -293,79 +317,52 @@ fn format_file_size(bytes: u64) -> String {
     }
 }
 
-pub(super) fn explorer_controls_info(app: &App) -> Line<'static> {
+pub(super) fn explorer_hints(app: &App) -> &'static [KeyHint<'static>] {
     if app.is_filtering_tree {
-        Line::from(vec![
-            Span::styled(
-                " SEARCH FILTER: ",
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!("\"{}\" ", app.tree_filter_input),
-                Style::default().fg(Color::Cyan),
-            ),
-            super::key("[Enter] "),
-            Span::raw("Apply  "),
-            super::key("[Esc] "),
-            Span::raw("Clear & Exit"),
-        ])
+        const HINTS: &[KeyHint<'static>] = &[
+            KeyHint::new("Type", "Filter"),
+            KeyHint::new("Enter", "Apply"),
+            KeyHint::new("Esc", "Clear & exit"),
+        ];
+        HINTS
     } else if app.inline_editor.is_some() {
-        Line::from(vec![
-            super::key("[Ctrl+S] "),
-            Span::raw("Save  "),
-            super::key("[Esc] "),
-            Span::raw("Exit Edit  "),
-            super::key("[Arrows] "),
-            Span::raw("Navigate  "),
-            super::key("[Enter] "),
-            Span::raw("Newline"),
-        ])
+        const HINTS: &[KeyHint<'static>] = &[
+            KeyHint::new("Ctrl+S", "Save"),
+            KeyHint::new("Esc", "Exit edit"),
+            KeyHint::new("Arrows", "Navigate"),
+            KeyHint::new("Enter", "Newline"),
+        ];
+        HINTS
     } else if app.focused_pane == FocusedPane::Preview {
-        Line::from(vec![
-            super::key("[j/k / ↑/↓] "),
-            Span::raw("Scroll  "),
-            super::key("[e] "),
-            Span::raw("Edit  "),
-            super::key("[E] "),
-            Span::raw("$EDITOR  "),
-            super::key("[Esc] "),
-            Span::raw("Back to Tree  "),
-            super::key("[?] "),
-            Span::raw("Help"),
-        ])
+        const HINTS: &[KeyHint<'static>] = &[
+            KeyHint::new("j/k", "Scroll"),
+            KeyHint::new("e", "Edit"),
+            KeyHint::new("E", "$EDITOR"),
+            KeyHint::new("Esc", "Back to tree"),
+            KeyHint::new("?", "Help"),
+            KeyHint::new("q", "Quit"),
+        ];
+        HINTS
     } else if !app.tree_filter_input.is_empty() {
-        Line::from(vec![
-            Span::styled(
-                format!(" Filter: \"{}\"  ", app.tree_filter_input),
-                Style::default().fg(Color::Cyan),
-            ),
-            super::key("[/] "),
-            Span::raw("Edit Filter  "),
-            super::key("[Esc] "),
-            Span::raw("Clear Filter  "),
-            super::key("[e] "),
-            Span::raw("Edit  "),
-            super::key("[?] "),
-            Span::raw("Help"),
-        ])
+        const HINTS: &[KeyHint<'static>] = &[
+            KeyHint::new("/", "Edit filter"),
+            KeyHint::new("Esc", "Clear filter"),
+            KeyHint::new("e", "Edit"),
+            KeyHint::new("?", "Help"),
+            KeyHint::new("q", "Quit"),
+        ];
+        HINTS
     } else {
-        Line::from(vec![
-            super::key("[j/k] "),
-            Span::raw("Move  "),
-            super::key("[Enter/Space] "),
-            Span::raw("Toggle  "),
-            super::key("[e] "),
-            Span::raw("Edit  "),
-            super::key("[E] "),
-            Span::raw("$EDITOR  "),
-            super::key("[/] "),
-            Span::raw("Filter  "),
-            super::key("[Tab] "),
-            Span::raw("Next tab  "),
-            super::key("[?] "),
-            Span::raw("Help"),
-        ])
+        const HINTS: &[KeyHint<'static>] = &[
+            KeyHint::new("1-4/Tab", "Tabs"),
+            KeyHint::new("j/k", "Move"),
+            KeyHint::new("Enter/Space", "Toggle"),
+            KeyHint::new("e", "Edit"),
+            KeyHint::new("E", "$EDITOR"),
+            KeyHint::new("/", "Filter"),
+            KeyHint::new("?", "Help"),
+            KeyHint::new("q", "Quit"),
+        ];
+        HINTS
     }
 }
