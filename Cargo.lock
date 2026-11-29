@@ -301,7 +301,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -967,6 +967,7 @@ dependencies = [
  "crossterm",
  "ratatui",
  "sisho-desk-core",
+ "sisho-sdk",
  "sisho-tui",
  "tomet-config",
  "tree-sitter",
@@ -976,7 +977,7 @@ dependencies = [
 [[package]]
 name = "sisho-sdk"
 version = "0.1.0"
-source = "git+https://github.com/tomet-lang/sisho.git#d660a8a8d6df907123f14328997b71c3e0bb7cfe"
+source = "git+https://github.com/tomet-lang/sisho.git#bae32d9cd94bc45982fdd2144105ead29a314bda"
 dependencies = [
  "jobserver-gate",
  "serde",
@@ -986,7 +987,7 @@ dependencies = [
 [[package]]
 name = "sisho-tui"
 version = "0.1.0"
-source = "git+https://github.com/tomet-lang/sisho.git#d660a8a8d6df907123f14328997b71c3e0bb7cfe"
+source = "git+https://github.com/tomet-lang/sisho.git#bae32d9cd94bc45982fdd2144105ead29a314bda"
 dependencies = [
  "ratatui",
 ]
@@ -1727,7 +1728,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
