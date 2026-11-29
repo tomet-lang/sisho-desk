@@ -18,9 +18,10 @@ use ratatui::{
 };
 use sisho_tui::{
     FooterBar, HeaderBar, HelpRow, HelpSection, KeyHint, ModalFrame, ShellLayout, StatusLine,
-    TabItem, Theme, draw_help_modal,
+    TabItem, Theme, draw_help_modal, draw_switcher_modal,
 };
 
+use crate::ToolSwitcher;
 use sisho_desk_core::app::{ActiveTab, App, PendingConfirm};
 
 mod batch_meta;
@@ -31,6 +32,10 @@ mod migration;
 mod structural;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    draw_with_switcher(f, app, &ToolSwitcher::default());
+}
+
+pub fn draw_with_switcher(f: &mut Frame, app: &mut App, switcher: &ToolSwitcher) {
     let theme = Theme::sisho();
     let shell = ShellLayout::split(f.area());
 
@@ -73,10 +78,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ActiveTab::StructuralGrep => structural::render_structural_view(f, app, shell.body, &theme),
     }
 
-    render_footer(f, app, shell.footer, &theme);
+    render_footer(f, app, shell.footer, &theme, switcher.is_available());
 
     if let Some(confirm) = &app.pending_confirm {
         render_confirm_modal(f, confirm, f.area(), &theme);
+    } else if switcher.is_open() {
+        let items = switcher.items();
+        draw_switcher_modal(f, f.area(), &items, &switcher.state, &theme);
     } else if app.show_help {
         render_help_modal(f, f.area(), &theme);
     }
@@ -179,12 +187,21 @@ pub(super) fn line_number_span(row_idx: usize, width: usize, theme: &Theme) -> S
     )
 }
 
-fn render_footer(f: &mut Frame, app: &App, area: Rect, theme: &Theme) {
-    let hints: &[KeyHint<'static>] = match app.active_tab {
+fn render_footer(f: &mut Frame, app: &App, area: Rect, theme: &Theme, has_switcher: bool) {
+    let base_hints: &[KeyHint<'static>] = match app.active_tab {
         ActiveTab::Explorer => explorer::explorer_hints(app),
         ActiveTab::Migration => migration::migration_hints(),
         ActiveTab::BatchMeta => batch_meta::batch_meta_hints(app),
         ActiveTab::StructuralGrep => structural::structural_hints(app),
+    };
+    let extended_hints: Vec<KeyHint<'static>>;
+    let hints: &[KeyHint<'static>] = if has_switcher {
+        let mut combined = base_hints.to_vec();
+        combined.push(KeyHint::new("x", "Switch"));
+        extended_hints = combined;
+        &extended_hints
+    } else {
+        base_hints
     };
 
     let summary = app.workspace_summary();

@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyModifiers, MouseButton,
-        MouseEventKind,
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyModifiers,
+        MouseButton, MouseEventKind,
     },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -19,6 +19,109 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
 use sisho_desk_core::app::{self, App, FocusedPane, MetaEditTarget, StructuralInputTarget};
+use sisho_sdk::{SwitchContext, read_switch_context, write_switch_choice};
+use sisho_tui::{SwitcherItem, SwitcherState};
+
+/// Holds the optional `sisho` tool-switcher handoff context and modal state.
+#[derive(Debug, Default)]
+pub struct ToolSwitcher {
+    pub context: Option<SwitchContext>,
+    pub state: SwitcherState,
+}
+
+impl ToolSwitcher {
+    /// Reads the switcher context from the process environment.
+    pub fn from_env() -> Self {
+        Self::with_context(read_switch_context())
+    }
+
+    /// Creates a switcher session from an explicit context (useful in tests).
+    pub fn with_context(context: Option<SwitchContext>) -> Self {
+        Self {
+            context,
+            state: SwitcherState::default(),
+        }
+    }
+
+    /// Returns `true` when `sisho` provided a valid switch context.
+    pub fn is_available(&self) -> bool {
+        self.context.is_some()
+    }
+
+    /// Returns `true` when the switcher modal is open and backed by a context.
+    pub fn is_open(&self) -> bool {
+        self.context.is_some() && self.state.is_open
+    }
+
+    /// Opens the switcher modal, positioning the cursor on the first non-current tool.
+    pub fn open(&mut self) {
+        if let Some(ctx) = &self.context {
+            let items = build_switcher_items(ctx);
+            self.state.open(&items);
+        }
+    }
+
+    /// Builds `SwitcherItem` entries from the active `SwitchContext`.
+    pub fn items(&self) -> Vec<SwitcherItem<'_>> {
+        self.context
+            .as_ref()
+            .map(build_switcher_items)
+            .unwrap_or_default()
+    }
+
+    /// Handles a key event while the switcher modal is open.
+    ///
+    /// Returns `Ok(true)` if the modal consumed the key, `Ok(false)` if it is closed.
+    fn handle_key(&mut self, key: KeyEvent, app: &mut App) -> anyhow::Result<bool> {
+        if !self.is_open() {
+            return Ok(false);
+        }
+
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('x') => {
+                self.state.close();
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                let len = self.items().len();
+                self.state.move_down(len);
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                let len = self.items().len();
+                self.state.move_up(len);
+            }
+            KeyCode::Enter => {
+                let items = self.items();
+                if let Some(word) = self.state.selected_target(&items)
+                    && let Some(ctx) = &self.context
+                {
+                    write_switch_choice(&ctx.out_path, word)?;
+                    app.should_quit = true;
+                }
+            }
+            _ => {}
+        }
+
+        Ok(true)
+    }
+}
+
+fn build_switcher_items(ctx: &SwitchContext) -> Vec<SwitcherItem<'_>> {
+    ctx.manifest
+        .targets
+        .iter()
+        .map(|target| {
+            let mut item = SwitcherItem::new(target.word.as_str())
+                .is_current(target.word == ctx.manifest.current);
+            if let Some(version) = &target.version {
+                item = item.version(version.as_str());
+            }
+            if let Some(about) = &target.about {
+                item = item.about(about.as_str());
+            }
+            item
+        })
+        .collect()
+}
 
 /// Launch the interactive TUI application.
 ///
@@ -28,9 +131,10 @@ use sisho_desk_core::app::{self, App, FocusedPane, MetaEditTarget, StructuralInp
 /// the shell in raw mode on the alternate screen.)
 pub fn run_tui(dir_path: PathBuf, config_path: Option<PathBuf>) -> anyhow::Result<()> {
     let mut screen = Screen::enter()?;
+    let mut switcher = ToolSwitcher::from_env();
 
     match load_app_with_progress(&mut screen.terminal, dir_path, config_path)? {
-        Some(mut app) => run_app(&mut screen.terminal, &mut app),
+        Some(mut app) => run_app(&mut screen.terminal, &mut app, &mut switcher),
         None => Ok(()), // user quit while the workspace scan was still loading
     }
 }
@@ -121,12 +225,20 @@ fn load_app_with_progress<B: ratatui::backend::Backend>(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeyAction {
+    None,
+    Quit,
+    LaunchExternalEditor,
+}
+
 fn run_app<B: ratatui::backend::Backend>(
     terminal: &mut Terminal<B>,
     app: &mut App,
+    switcher: &mut ToolSwitcher,
 ) -> anyhow::Result<()> {
     loop {
-        terminal.draw(|f| ui::draw(f, app))?;
+        terminal.draw(|f| ui::draw_with_switcher(f, app, switcher))?;
 
         if app.should_quit {
             return Ok(());
@@ -142,6 +254,10 @@ fn run_app<B: ratatui::backend::Backend>(
                         if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
                             app.confirm_action();
                         }
+                        continue;
+                    }
+
+                    if switcher.is_open() {
                         continue;
                     }
 
@@ -185,223 +301,257 @@ fn run_app<B: ratatui::backend::Backend>(
                         _ => {}
                     }
                 }
-                Event::Key(key) => {
-                    // Global Ctrl+C quit
-                    if key.modifiers.contains(KeyModifiers::CONTROL)
-                        && (key.code == KeyCode::Char('c') || key.code == KeyCode::Char('C'))
-                    {
-                        app.should_quit = true;
-                        return Ok(());
-                    }
-                    // If confirmation modal is open
-                    if app.pending_confirm.is_some() {
-                        match key.code {
-                            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-                                if app.inline_editor.is_some() {
-                                    app.stop_inline_editor(true);
-                                    app.pending_confirm = None;
-                                } else {
-                                    app.confirm_action();
-                                }
-                            }
-                            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                                app.cancel_confirmation();
-                            }
-                            _ => {}
-                        }
-                        continue;
-                    }
+                Event::Key(key) => match handle_key_event(app, switcher, key)? {
+                    KeyAction::Quit => return Ok(()),
+                    KeyAction::LaunchExternalEditor => {
+                        if let Some(path) = app.get_selected_file_path() {
+                            let editor = std::env::var("EDITOR")
+                                .or_else(|_| std::env::var("VISUAL"))
+                                .unwrap_or_else(|_| "nano".to_string());
 
-                    // If help modal is open
-                    if app.show_help {
-                        match key.code {
-                            KeyCode::Esc
-                            | KeyCode::Char('?')
-                            | KeyCode::Enter
-                            | KeyCode::Char('q') => {
-                                app.show_help = false;
+                            let mut stdout = std::io::stdout();
+                            disable_raw_mode()?;
+                            execute!(stdout, LeaveAlternateScreen, DisableMouseCapture)?;
+
+                            let edit_result =
+                                std::process::Command::new(&editor).arg(&path).status();
+
+                            enable_raw_mode()?;
+                            execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+                            terminal.clear()?;
+                            app.reload_workspace();
+                            if let Err(error) = edit_result {
+                                app.status_message =
+                                    format!("Could not start editor '{editor}': {error}");
                             }
-                            _ => {}
                         }
-                        continue;
                     }
+                    KeyAction::None => {}
+                },
+                _ => {}
+            }
+        }
+    }
+}
 
-                    // If editing in TUI inline editor
-                    if app.inline_editor.is_some() {
-                        if key.modifiers.contains(KeyModifiers::CONTROL)
-                            && (key.code == KeyCode::Char('s') || key.code == KeyCode::Char('S'))
-                        {
-                            app.save_inline_editor();
-                            continue;
-                        }
+pub(crate) fn handle_key_event(
+    app: &mut App,
+    switcher: &mut ToolSwitcher,
+    key: KeyEvent,
+) -> anyhow::Result<KeyAction> {
+    // Global Ctrl+C quit
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && (key.code == KeyCode::Char('c') || key.code == KeyCode::Char('C'))
+    {
+        app.should_quit = true;
+        return Ok(KeyAction::Quit);
+    }
+    // If confirmation modal is open
+    if app.pending_confirm.is_some() {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                if app.inline_editor.is_some() {
+                    app.stop_inline_editor(true);
+                    app.pending_confirm = None;
+                } else {
+                    app.confirm_action();
+                }
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                app.cancel_confirmation();
+            }
+            _ => {}
+        }
+        return Ok(KeyAction::None);
+    }
 
-                        let mut stop_edit = false;
-                        if let Some(editor) = &mut app.inline_editor {
-                            match key.code {
-                                KeyCode::Esc => {
-                                    stop_edit = true;
-                                }
-                                KeyCode::Enter => editor.insert_newline(),
-                                KeyCode::Backspace => editor.backspace(),
-                                KeyCode::Delete => editor.delete(),
-                                KeyCode::Up => editor.move_up(),
-                                KeyCode::Down => editor.move_down(),
-                                KeyCode::Left => editor.move_left(),
-                                KeyCode::Right => editor.move_right(),
-                                KeyCode::Home => editor.move_home(),
-                                KeyCode::End => editor.move_end(),
-                                KeyCode::Char(c) => editor.insert_char(c),
-                                _ => {}
-                            }
-                        }
-                        if stop_edit {
-                            app.stop_inline_editor(false);
-                        }
-                        continue;
-                    }
+    // If tool switcher modal is open
+    if switcher.handle_key(key, app)? {
+        return Ok(KeyAction::None);
+    }
 
-                    // If typing in tree filter input
-                    if app.is_filtering_tree {
-                        match key.code {
-                            KeyCode::Esc => {
-                                if !app.tree_filter_input.is_empty() {
-                                    app.tree_filter_input.clear();
-                                } else {
-                                    app.is_filtering_tree = false;
-                                    app.focused_pane = FocusedPane::List;
-                                }
-                                app.tree_index = 0;
-                            }
-                            KeyCode::Enter => {
-                                app.is_filtering_tree = false;
-                                app.focused_pane = FocusedPane::List;
-                            }
-                            KeyCode::Backspace => {
-                                app.tree_filter_input.pop();
-                                app.tree_index = 0;
-                            }
-                            KeyCode::Char(c) => {
-                                app.tree_filter_input.push(c);
-                                app.tree_index = 0;
-                            }
-                            _ => {}
-                        }
-                        continue;
-                    }
+    // If help modal is open
+    if app.show_help {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter | KeyCode::Char('q') => {
+                app.show_help = false;
+            }
+            _ => {}
+        }
+        return Ok(KeyAction::None);
+    }
 
-                    // If editing in input modes
-                    if let Some(target) = app.meta_edit_target {
-                        match key.code {
-                            KeyCode::Esc => match target {
-                                MetaEditTarget::Key if !app.meta_key_input.is_empty() => {
-                                    app.meta_key_input.clear();
-                                }
-                                MetaEditTarget::Value if !app.meta_val_input.is_empty() => {
-                                    app.meta_val_input.clear();
-                                }
-                                _ => {
-                                    app.meta_edit_target = None;
-                                    app.focused_pane = FocusedPane::List;
-                                }
-                            },
-                            KeyCode::Enter => {
-                                app.meta_edit_target = None;
-                                app.focused_pane = FocusedPane::List;
-                            }
-                            KeyCode::Backspace => match target {
-                                MetaEditTarget::Key => {
-                                    app.meta_key_input.pop();
-                                }
-                                MetaEditTarget::Value => {
-                                    app.meta_val_input.pop();
-                                }
-                            },
-                            KeyCode::Char(c) => match target {
-                                MetaEditTarget::Key => {
-                                    app.meta_key_input.push(c);
-                                }
-                                MetaEditTarget::Value => {
-                                    app.meta_val_input.push(c);
-                                }
-                            },
-                            _ => {}
-                        }
-                        continue;
-                    }
+    // If editing in TUI inline editor
+    if app.inline_editor.is_some() {
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && (key.code == KeyCode::Char('s') || key.code == KeyCode::Char('S'))
+        {
+            app.save_inline_editor();
+            return Ok(KeyAction::None);
+        }
 
-                    if let Some(target) = app.structural_input_target {
-                        match key.code {
-                            KeyCode::Esc => match target {
-                                StructuralInputTarget::QueryTag
-                                    if !app.query_tag_input.is_empty() =>
-                                {
-                                    app.query_tag_input.clear();
-                                }
-                                StructuralInputTarget::QueryKey
-                                    if !app.query_key_input.is_empty() =>
-                                {
-                                    app.query_key_input.clear();
-                                }
-                                StructuralInputTarget::QueryVal
-                                    if !app.query_val_input.is_empty() =>
-                                {
-                                    app.query_val_input.clear();
-                                }
-                                StructuralInputTarget::ReplaceTo
-                                    if !app.replace_to_input.is_empty() =>
-                                {
-                                    app.replace_to_input.clear();
-                                }
-                                _ => {
-                                    app.structural_input_target = None;
-                                    app.focused_pane = FocusedPane::List;
-                                }
-                            },
-                            KeyCode::Enter => {
-                                app.structural_input_target = None;
-                                app.focused_pane = FocusedPane::List;
-                            }
-                            KeyCode::Backspace => match target {
-                                StructuralInputTarget::QueryTag => {
-                                    app.query_tag_input.pop();
-                                }
-                                StructuralInputTarget::QueryKey => {
-                                    app.query_key_input.pop();
-                                }
-                                StructuralInputTarget::QueryVal => {
-                                    app.query_val_input.pop();
-                                }
-                                StructuralInputTarget::ReplaceTo => {
-                                    app.replace_to_input.pop();
-                                }
-                            },
-                            KeyCode::Char(c) => match target {
-                                StructuralInputTarget::QueryTag => {
-                                    app.query_tag_input.push(c);
-                                }
-                                StructuralInputTarget::QueryKey => {
-                                    app.query_key_input.push(c);
-                                }
-                                StructuralInputTarget::QueryVal => {
-                                    app.query_val_input.push(c);
-                                }
-                                StructuralInputTarget::ReplaceTo => {
-                                    app.replace_to_input.push(c);
-                                }
-                            },
-                            _ => {}
-                        }
-                        continue;
-                    }
+        let mut stop_edit = false;
+        if let Some(editor) = &mut app.inline_editor {
+            match key.code {
+                KeyCode::Esc => {
+                    stop_edit = true;
+                }
+                KeyCode::Enter => editor.insert_newline(),
+                KeyCode::Backspace => editor.backspace(),
+                KeyCode::Delete => editor.delete(),
+                KeyCode::Up => editor.move_up(),
+                KeyCode::Down => editor.move_down(),
+                KeyCode::Left => editor.move_left(),
+                KeyCode::Right => editor.move_right(),
+                KeyCode::Home => editor.move_home(),
+                KeyCode::End => editor.move_end(),
+                KeyCode::Char(c) => editor.insert_char(c),
+                _ => {}
+            }
+        }
+        if stop_edit {
+            app.stop_inline_editor(false);
+        }
+        return Ok(KeyAction::None);
+    }
 
-                    // Global Navigation & Commands
-                    match key.code {
-                        KeyCode::Char('?') => {
-                            app.show_help = true;
-                        }
-                        KeyCode::Char('q') => {
-                            app.should_quit = true;
-                        }
+    // If typing in tree filter input
+    if app.is_filtering_tree {
+        match key.code {
+            KeyCode::Esc => {
+                if !app.tree_filter_input.is_empty() {
+                    app.tree_filter_input.clear();
+                } else {
+                    app.is_filtering_tree = false;
+                    app.focused_pane = FocusedPane::List;
+                }
+                app.tree_index = 0;
+            }
+            KeyCode::Enter => {
+                app.is_filtering_tree = false;
+                app.focused_pane = FocusedPane::List;
+            }
+            KeyCode::Backspace => {
+                app.tree_filter_input.pop();
+                app.tree_index = 0;
+            }
+            KeyCode::Char(c) => {
+                app.tree_filter_input.push(c);
+                app.tree_index = 0;
+            }
+            _ => {}
+        }
+        return Ok(KeyAction::None);
+    }
+
+    // If editing in input modes
+    if let Some(target) = app.meta_edit_target {
+        match key.code {
+            KeyCode::Esc => match target {
+                MetaEditTarget::Key if !app.meta_key_input.is_empty() => {
+                    app.meta_key_input.clear();
+                }
+                MetaEditTarget::Value if !app.meta_val_input.is_empty() => {
+                    app.meta_val_input.clear();
+                }
+                _ => {
+                    app.meta_edit_target = None;
+                    app.focused_pane = FocusedPane::List;
+                }
+            },
+            KeyCode::Enter => {
+                app.meta_edit_target = None;
+                app.focused_pane = FocusedPane::List;
+            }
+            KeyCode::Backspace => match target {
+                MetaEditTarget::Key => {
+                    app.meta_key_input.pop();
+                }
+                MetaEditTarget::Value => {
+                    app.meta_val_input.pop();
+                }
+            },
+            KeyCode::Char(c) => match target {
+                MetaEditTarget::Key => {
+                    app.meta_key_input.push(c);
+                }
+                MetaEditTarget::Value => {
+                    app.meta_val_input.push(c);
+                }
+            },
+            _ => {}
+        }
+        return Ok(KeyAction::None);
+    }
+
+    if let Some(target) = app.structural_input_target {
+        match key.code {
+            KeyCode::Esc => match target {
+                StructuralInputTarget::QueryTag if !app.query_tag_input.is_empty() => {
+                    app.query_tag_input.clear();
+                }
+                StructuralInputTarget::QueryKey if !app.query_key_input.is_empty() => {
+                    app.query_key_input.clear();
+                }
+                StructuralInputTarget::QueryVal if !app.query_val_input.is_empty() => {
+                    app.query_val_input.clear();
+                }
+                StructuralInputTarget::ReplaceTo if !app.replace_to_input.is_empty() => {
+                    app.replace_to_input.clear();
+                }
+                _ => {
+                    app.structural_input_target = None;
+                    app.focused_pane = FocusedPane::List;
+                }
+            },
+            KeyCode::Enter => {
+                app.structural_input_target = None;
+                app.focused_pane = FocusedPane::List;
+            }
+            KeyCode::Backspace => match target {
+                StructuralInputTarget::QueryTag => {
+                    app.query_tag_input.pop();
+                }
+                StructuralInputTarget::QueryKey => {
+                    app.query_key_input.pop();
+                }
+                StructuralInputTarget::QueryVal => {
+                    app.query_val_input.pop();
+                }
+                StructuralInputTarget::ReplaceTo => {
+                    app.replace_to_input.pop();
+                }
+            },
+            KeyCode::Char(c) => match target {
+                StructuralInputTarget::QueryTag => {
+                    app.query_tag_input.push(c);
+                }
+                StructuralInputTarget::QueryKey => {
+                    app.query_key_input.push(c);
+                }
+                StructuralInputTarget::QueryVal => {
+                    app.query_val_input.push(c);
+                }
+                StructuralInputTarget::ReplaceTo => {
+                    app.replace_to_input.push(c);
+                }
+            },
+            _ => {}
+        }
+        return Ok(KeyAction::None);
+    }
+
+    // Global Navigation & Commands
+    match key.code {
+        KeyCode::Char('?') => {
+            app.show_help = true;
+        }
+        KeyCode::Char('x') if switcher.is_available() => {
+            switcher.open();
+        }
+        KeyCode::Char('q') => {
+            app.should_quit = true;
+        }
                         KeyCode::Esc => {
                             if app.focused_pane != FocusedPane::List {
                                 app.focused_pane = FocusedPane::List;
@@ -536,27 +686,7 @@ fn run_app<B: ratatui::backend::Backend>(
                         }
                         KeyCode::Char('E') => {
                             if app.active_tab == app::ActiveTab::Explorer {
-                                if let Some(path) = app.get_selected_file_path() {
-                                    let editor = std::env::var("EDITOR")
-                                        .or_else(|_| std::env::var("VISUAL"))
-                                        .unwrap_or_else(|_| "nano".to_string());
-
-                                    let mut stdout = std::io::stdout();
-                                    disable_raw_mode()?;
-                                    execute!(stdout, LeaveAlternateScreen, DisableMouseCapture)?;
-
-                                    let edit_result =
-                                        std::process::Command::new(&editor).arg(&path).status();
-
-                                    enable_raw_mode()?;
-                                    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
-                                    terminal.clear()?;
-                                    app.reload_workspace();
-                                    if let Err(error) = edit_result {
-                                        app.status_message =
-                                            format!("Could not start editor '{editor}': {error}");
-                                    }
-                                }
+                                return Ok(KeyAction::LaunchExternalEditor);
                             } else {
                                 app.request_execute_action();
                             }
@@ -600,11 +730,8 @@ fn run_app<B: ratatui::backend::Backend>(
                         }
                         _ => {}
                     }
-                }
-                _ => {}
-            }
-        }
-    }
+
+    Ok(KeyAction::None)
 }
 
 /// Whether `code` moves the list up in `tab`.

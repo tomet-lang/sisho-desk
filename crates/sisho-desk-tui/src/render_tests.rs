@@ -245,3 +245,91 @@ fn inline_inputs_stay_visible_in_tab_bodies() {
     );
     assert!(structural_screen.contains("note"), "{structural_screen}");
 }
+
+fn sample_switch_context(out_path: PathBuf) -> sisho_sdk::SwitchContext {
+    sisho_sdk::SwitchContext {
+        manifest: sisho_sdk::SwitchManifest {
+            current: "desk".to_string(),
+            targets: vec![
+                sisho_sdk::SwitchTarget {
+                    word: "desk".to_string(),
+                    version: Some("0.1.0".to_string()),
+                    about: Some("Interactive workspace desk".to_string()),
+                },
+                sisho_sdk::SwitchTarget {
+                    word: "board".to_string(),
+                    version: Some("0.1.0".to_string()),
+                    about: Some("Kanban task board".to_string()),
+                },
+                sisho_sdk::SwitchTarget {
+                    word: "history".to_string(),
+                    version: None,
+                    about: Some("Document history viewer".to_string()),
+                },
+            ],
+        },
+        out_path,
+    }
+}
+
+#[test]
+fn switcher_hint_and_modal_render_when_context_is_present() {
+    let vault = Vault::with_documents("switcher_render");
+    let mut app = app_on(&vault);
+    let out_path = vault.0.join("switch-out.txt");
+
+    let without_switcher = crate::ToolSwitcher::default();
+    let screen_without = screen_of(140, 40, |frame| {
+        ui::draw_with_switcher(frame, &mut app, &without_switcher);
+    });
+    assert!(!screen_without.contains("[x] Switch"), "{screen_without}");
+
+    let mut switcher = crate::ToolSwitcher::with_context(Some(sample_switch_context(out_path)));
+    let screen_with_hint = screen_of(140, 40, |frame| {
+        ui::draw_with_switcher(frame, &mut app, &switcher);
+    });
+    assert!(screen_with_hint.contains("[x] Switch"), "{screen_with_hint}");
+
+    switcher.open();
+    let screen_modal = screen_of(140, 40, |frame| {
+        ui::draw_with_switcher(frame, &mut app, &switcher);
+    });
+    assert!(screen_modal.contains("Switch Tool"), "{screen_modal}");
+    assert!(screen_modal.contains("board"), "{screen_modal}");
+    assert!(screen_modal.contains("history"), "{screen_modal}");
+    assert!(screen_modal.contains("desk"), "{screen_modal}");
+}
+
+#[test]
+fn switcher_enter_writes_target_and_quits_but_ignores_current_tool() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let vault = Vault::with_documents("switcher_keys");
+    let mut app = app_on(&vault);
+    let out_path = vault.0.join("switch-out.txt");
+    let mut switcher =
+        crate::ToolSwitcher::with_context(Some(sample_switch_context(out_path.clone())));
+
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+
+    // Open switcher with 'x' in normal mode
+    crate::handle_key_event(&mut app, &mut switcher, key(KeyCode::Char('x'))).unwrap();
+    assert!(switcher.is_open());
+
+    // SwitcherState::open places cursor on first non-current item ("board" at index 1).
+    // Move up to "desk" (current tool at index 0) and press Enter: must not write or quit.
+    crate::handle_key_event(&mut app, &mut switcher, key(KeyCode::Up)).unwrap();
+    assert_eq!(switcher.state.selected, 0);
+    crate::handle_key_event(&mut app, &mut switcher, key(KeyCode::Enter)).unwrap();
+    assert!(!out_path.exists());
+    assert!(!app.should_quit);
+    assert!(switcher.is_open());
+
+    // Move down twice to "history" (index 2) and press Enter: writes "history" and quits.
+    crate::handle_key_event(&mut app, &mut switcher, key(KeyCode::Char('j'))).unwrap();
+    crate::handle_key_event(&mut app, &mut switcher, key(KeyCode::Down)).unwrap();
+    assert_eq!(switcher.state.selected, 2);
+    crate::handle_key_event(&mut app, &mut switcher, key(KeyCode::Enter)).unwrap();
+    assert!(app.should_quit);
+    assert_eq!(fs::read_to_string(&out_path).unwrap(), "history");
+}
