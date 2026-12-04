@@ -41,7 +41,7 @@ impl MigrationItem {
         if self.markdown_src.is_empty()
             && let Ok(src) = fs::read_to_string(&self.source_path)
         {
-            let doc = tomet_markdown::from_markdown(&src);
+            let doc = tomet_convert_markdown::from_markdown(&src);
             let mut rendered = document_to_tm_with_config(&doc, config);
             let has_id = doc.header.iter().any(|d| d.name.is_bare_named("id"));
             if !has_id

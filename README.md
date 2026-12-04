@@ -1,4 +1,4 @@
-<!-- Generated from tmtroot/readme.tmt. Edit that, then `tomet export .`. -->
+<!-- Generated from tmtroot/readme.tmt. Edit that, then `tomet-convert .`. -->
 
 # Sisho Desk
 
@@ -27,9 +27,9 @@ sisho desk [path]              # run through sisho as an extension
 
 Exit codes:
 
-- **`0`**: normal exit (e.g. quit with `q`).
-- **`1`**: could not do what was asked (e.g. standard input is not a terminal, or error during operation).
-- **`2`**: usage error (invalid command-line arguments).
+- **\`0\`**: normal exit (e.g. quit with `q`).
+- **\`1\`**: could not do what was asked (e.g. standard input is not a terminal, or error during operation).
+- **\`2\`**: usage error (invalid command-line arguments).
 
 ## Workspace Layout
 
