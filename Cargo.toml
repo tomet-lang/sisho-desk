@@ -17,19 +17,19 @@ sisho-desk-tui  = { path = "crates/sisho-desk-tui" }
 sisho-sdk = { git = "https://github.com/tomet-lang/sisho.git" }
 sisho-tui = { git = "https://github.com/tomet-lang/sisho.git" }
 #--- Tomet ---
-tomet-ast         = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-config      = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-indexer     = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-load-config = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-convert-markdown = { git = "https://github.com/tomet-lang/tomet-convert.git" }
-tomet-parser      = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-printer     = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-semantics   = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-transform   = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-tree        = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-vault       = { git = "https://github.com/tomet-lang/tomet.git" }
-tomet-workspace   = { git = "https://github.com/tomet-lang/tomet.git" }
-tree-sitter-tomet = { git = "https://github.com/tomet-lang/tomet.git" }
+tomet-ast              = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-config           = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-convert-markdown = { git = "https://github.com/tomet-lang/tomet-convert.git", tag = "v0.1.1" }
+tomet-indexer          = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-load-config      = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-parser           = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-printer          = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-semantics        = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-transform        = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-tree             = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-vault            = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-workspace        = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tree-sitter-tomet      = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
 #--- Crates.io ---
 anyhow      = "1"
 clap        = { version = "4.6", features = ["derive"] }

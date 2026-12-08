@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use tomet_config::PrinterConfig;
 use tomet_indexer::workspace_scan::MigrationCandidate;
-use tomet_printer::document_to_tm_with_config;
+use tomet_printer::document_to_tmt_with_config;
 
 #[derive(Debug, Clone)]
 pub struct MigrationItem {
@@ -42,7 +42,7 @@ impl MigrationItem {
             && let Ok(src) = fs::read_to_string(&self.source_path)
         {
             let doc = tomet_convert_markdown::from_markdown(&src);
-            let mut rendered = document_to_tm_with_config(&doc, config);
+            let mut rendered = document_to_tmt_with_config(&doc, config);
             let has_id = doc.header.iter().any(|d| d.name.is_bare_named("id"));
             if !has_id
                 && let Some(id_cfg) = config.meta.fields.get("id")
