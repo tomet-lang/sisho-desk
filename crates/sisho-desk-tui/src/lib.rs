@@ -552,184 +552,182 @@ pub(crate) fn handle_key_event(
         KeyCode::Char('q') => {
             app.should_quit = true;
         }
-                        KeyCode::Esc => {
-                            if app.focused_pane != FocusedPane::List {
-                                app.focused_pane = FocusedPane::List;
-                            } else {
-                                app.should_quit = true;
-                            }
-                        }
-                        KeyCode::Tab => {
-                            app.next_tab();
-                        }
-                        KeyCode::BackTab => {
-                            app.previous_tab();
-                        }
-                        KeyCode::Char('1') => {
-                            app.active_tab = app::ActiveTab::Explorer;
-                            app.refresh_status();
-                        }
-                        KeyCode::Char('2') => {
-                            app.active_tab = app::ActiveTab::Migration;
-                            app.refresh_status();
-                        }
-                        KeyCode::Char('3') => {
-                            app.active_tab = app::ActiveTab::BatchMeta;
-                            app.refresh_status();
-                        }
-                        KeyCode::Char('4') => {
-                            app.active_tab = app::ActiveTab::StructuralGrep;
-                            app.refresh_status();
-                        }
-                        KeyCode::Left => match app.focused_pane {
-                            FocusedPane::Preview | FocusedPane::Controls => {
-                                app.focused_pane = FocusedPane::List;
-                            }
-                            FocusedPane::List => {
-                                let mut handled = false;
-                                let vis_idx = if app.active_tab == app::ActiveTab::Explorer {
-                                    app.visible_tree_indices().get(app.tree_index).copied()
-                                } else if app.active_tab == app::ActiveTab::Migration {
-                                    app.visible_migration_tree_indices()
-                                        .get(app.migration_index)
-                                        .copied()
-                                } else {
-                                    None
-                                };
-                                if let Some(real_idx) = vis_idx
-                                    && let Some(node) = app.tree_nodes.get_mut(real_idx)
-                                    && node.is_dir
-                                    && node.expanded
-                                {
-                                    node.expanded = false;
-                                    handled = true;
-                                }
-                                if !handled {
-                                    app.previous_tab();
-                                }
-                            }
-                        },
-                        KeyCode::Right => match app.focused_pane {
-                            FocusedPane::List => {
-                                let mut handled = false;
-                                let vis_idx = if app.active_tab == app::ActiveTab::Explorer {
-                                    app.visible_tree_indices().get(app.tree_index).copied()
-                                } else if app.active_tab == app::ActiveTab::Migration {
-                                    app.visible_migration_tree_indices()
-                                        .get(app.migration_index)
-                                        .copied()
-                                } else {
-                                    None
-                                };
-                                if let Some(real_idx) = vis_idx
-                                    && let Some(node) = app.tree_nodes.get_mut(real_idx)
-                                    && node.is_dir
-                                    && !node.expanded
-                                {
-                                    node.expanded = true;
-                                    handled = true;
-                                }
-                                if !handled {
-                                    app.focused_pane = FocusedPane::Preview;
-                                }
-                            }
-                            FocusedPane::Preview => {
-                                app.focused_pane = FocusedPane::Controls;
-                            }
-                            FocusedPane::Controls => {
-                                app.next_tab();
-                            }
-                        },
-                        KeyCode::Up | KeyCode::Char('k')
-                            if key.modifiers.is_empty() && moves_up(key.code, app.active_tab) =>
-                        {
-                            match app.focused_pane {
-                                FocusedPane::List => app.move_up(),
-                                FocusedPane::Preview => app.scroll_preview_up(3),
-                                FocusedPane::Controls => app.focused_pane = FocusedPane::List,
-                            }
-                        }
-                        KeyCode::Down | KeyCode::Char('j') if key.modifiers.is_empty() => {
-                            match app.focused_pane {
-                                FocusedPane::List => app.move_down(),
-                                FocusedPane::Preview => app.scroll_preview_down(3),
-                                FocusedPane::Controls => app.move_down(),
-                            }
-                        }
-                        KeyCode::PageDown => {
-                            app.scroll_preview_down(5);
-                        }
-                        KeyCode::PageUp => {
-                            app.scroll_preview_up(5);
-                        }
-                        KeyCode::Char(' ') => {
-                            app.toggle_select();
-                        }
-                        KeyCode::Char('a') => {
-                            app.toggle_select_all();
-                        }
-                        KeyCode::Enter => {
-                            if app.active_tab == app::ActiveTab::Explorer
-                                || app.active_tab == app::ActiveTab::Migration
-                            {
-                                app.toggle_select();
-                            } else {
-                                app.request_execute_action();
-                            }
-                        }
-                        KeyCode::Char('e') => {
-                            if app.active_tab == app::ActiveTab::Explorer {
-                                app.start_inline_editor();
-                            } else {
-                                app.request_execute_action();
-                            }
-                        }
-                        KeyCode::Char('E') => {
-                            if app.active_tab == app::ActiveTab::Explorer {
-                                return Ok(KeyAction::LaunchExternalEditor);
-                            } else {
-                                app.request_execute_action();
-                            }
-                        }
+        KeyCode::Esc => {
+            if app.focused_pane != FocusedPane::List {
+                app.focused_pane = FocusedPane::List;
+            } else {
+                app.should_quit = true;
+            }
+        }
+        KeyCode::Tab => {
+            app.next_tab();
+        }
+        KeyCode::BackTab => {
+            app.previous_tab();
+        }
+        KeyCode::Char('1') => {
+            app.active_tab = app::ActiveTab::Explorer;
+            app.refresh_status();
+        }
+        KeyCode::Char('2') => {
+            app.active_tab = app::ActiveTab::Migration;
+            app.refresh_status();
+        }
+        KeyCode::Char('3') => {
+            app.active_tab = app::ActiveTab::BatchMeta;
+            app.refresh_status();
+        }
+        KeyCode::Char('4') => {
+            app.active_tab = app::ActiveTab::StructuralGrep;
+            app.refresh_status();
+        }
+        KeyCode::Left => match app.focused_pane {
+            FocusedPane::Preview | FocusedPane::Controls => {
+                app.focused_pane = FocusedPane::List;
+            }
+            FocusedPane::List => {
+                let mut handled = false;
+                let vis_idx = if app.active_tab == app::ActiveTab::Explorer {
+                    app.visible_tree_indices().get(app.tree_index).copied()
+                } else if app.active_tab == app::ActiveTab::Migration {
+                    app.visible_migration_tree_indices()
+                        .get(app.migration_index)
+                        .copied()
+                } else {
+                    None
+                };
+                if let Some(real_idx) = vis_idx
+                    && let Some(node) = app.tree_nodes.get_mut(real_idx)
+                    && node.is_dir
+                    && node.expanded
+                {
+                    node.expanded = false;
+                    handled = true;
+                }
+                if !handled {
+                    app.previous_tab();
+                }
+            }
+        },
+        KeyCode::Right => match app.focused_pane {
+            FocusedPane::List => {
+                let mut handled = false;
+                let vis_idx = if app.active_tab == app::ActiveTab::Explorer {
+                    app.visible_tree_indices().get(app.tree_index).copied()
+                } else if app.active_tab == app::ActiveTab::Migration {
+                    app.visible_migration_tree_indices()
+                        .get(app.migration_index)
+                        .copied()
+                } else {
+                    None
+                };
+                if let Some(real_idx) = vis_idx
+                    && let Some(node) = app.tree_nodes.get_mut(real_idx)
+                    && node.is_dir
+                    && !node.expanded
+                {
+                    node.expanded = true;
+                    handled = true;
+                }
+                if !handled {
+                    app.focused_pane = FocusedPane::Preview;
+                }
+            }
+            FocusedPane::Preview => {
+                app.focused_pane = FocusedPane::Controls;
+            }
+            FocusedPane::Controls => {
+                app.next_tab();
+            }
+        },
+        KeyCode::Up | KeyCode::Char('k')
+            if key.modifiers.is_empty() && moves_up(key.code, app.active_tab) =>
+        {
+            match app.focused_pane {
+                FocusedPane::List => app.move_up(),
+                FocusedPane::Preview => app.scroll_preview_up(3),
+                FocusedPane::Controls => app.focused_pane = FocusedPane::List,
+            }
+        }
+        KeyCode::Down | KeyCode::Char('j') if key.modifiers.is_empty() => match app.focused_pane {
+            FocusedPane::List => app.move_down(),
+            FocusedPane::Preview => app.scroll_preview_down(3),
+            FocusedPane::Controls => app.move_down(),
+        },
+        KeyCode::PageDown => {
+            app.scroll_preview_down(5);
+        }
+        KeyCode::PageUp => {
+            app.scroll_preview_up(5);
+        }
+        KeyCode::Char(' ') => {
+            app.toggle_select();
+        }
+        KeyCode::Char('a') => {
+            app.toggle_select_all();
+        }
+        KeyCode::Enter => {
+            if app.active_tab == app::ActiveTab::Explorer
+                || app.active_tab == app::ActiveTab::Migration
+            {
+                app.toggle_select();
+            } else {
+                app.request_execute_action();
+            }
+        }
+        KeyCode::Char('e') => {
+            if app.active_tab == app::ActiveTab::Explorer {
+                app.start_inline_editor();
+            } else {
+                app.request_execute_action();
+            }
+        }
+        KeyCode::Char('E') => {
+            if app.active_tab == app::ActiveTab::Explorer {
+                return Ok(KeyAction::LaunchExternalEditor);
+            } else {
+                app.request_execute_action();
+            }
+        }
 
-                        KeyCode::Char('/') if app.active_tab == app::ActiveTab::Explorer => {
-                            app.is_filtering_tree = true;
-                            app.focused_pane = FocusedPane::Controls;
-                        }
+        KeyCode::Char('/') if app.active_tab == app::ActiveTab::Explorer => {
+            app.is_filtering_tree = true;
+            app.focused_pane = FocusedPane::Controls;
+        }
 
-                        // Tab specific input toggles
-                        KeyCode::Char('k') if app.active_tab == app::ActiveTab::BatchMeta => {
-                            app.meta_edit_target = Some(MetaEditTarget::Key);
-                            app.focused_pane = FocusedPane::Controls;
-                        }
-                        KeyCode::Char('v') if app.active_tab == app::ActiveTab::BatchMeta => {
-                            app.meta_edit_target = Some(MetaEditTarget::Value);
-                            app.focused_pane = FocusedPane::Controls;
-                        }
-                        KeyCode::Char('t') if app.active_tab == app::ActiveTab::StructuralGrep => {
-                            app.structural_input_target = Some(StructuralInputTarget::QueryTag);
-                            app.focused_pane = FocusedPane::Controls;
-                        }
-                        KeyCode::Char('k') if app.active_tab == app::ActiveTab::StructuralGrep => {
-                            app.structural_input_target = Some(StructuralInputTarget::QueryKey);
-                            app.focused_pane = FocusedPane::Controls;
-                        }
-                        KeyCode::Char('v') if app.active_tab == app::ActiveTab::StructuralGrep => {
-                            app.structural_input_target = Some(StructuralInputTarget::QueryVal);
-                            app.focused_pane = FocusedPane::Controls;
-                        }
-                        KeyCode::Char('s') if app.active_tab == app::ActiveTab::StructuralGrep => {
-                            app.run_structural_query();
-                        }
-                        KeyCode::Char('r') if app.active_tab == app::ActiveTab::StructuralGrep => {
-                            app.structural_input_target = Some(StructuralInputTarget::ReplaceTo);
-                            app.focused_pane = FocusedPane::Controls;
-                        }
-                        KeyCode::Char('c') if app.active_tab == app::ActiveTab::StructuralGrep => {
-                            app.clear_structural_inputs();
-                        }
-                        _ => {}
-                    }
+        // Tab specific input toggles
+        KeyCode::Char('k') if app.active_tab == app::ActiveTab::BatchMeta => {
+            app.meta_edit_target = Some(MetaEditTarget::Key);
+            app.focused_pane = FocusedPane::Controls;
+        }
+        KeyCode::Char('v') if app.active_tab == app::ActiveTab::BatchMeta => {
+            app.meta_edit_target = Some(MetaEditTarget::Value);
+            app.focused_pane = FocusedPane::Controls;
+        }
+        KeyCode::Char('t') if app.active_tab == app::ActiveTab::StructuralGrep => {
+            app.structural_input_target = Some(StructuralInputTarget::QueryTag);
+            app.focused_pane = FocusedPane::Controls;
+        }
+        KeyCode::Char('k') if app.active_tab == app::ActiveTab::StructuralGrep => {
+            app.structural_input_target = Some(StructuralInputTarget::QueryKey);
+            app.focused_pane = FocusedPane::Controls;
+        }
+        KeyCode::Char('v') if app.active_tab == app::ActiveTab::StructuralGrep => {
+            app.structural_input_target = Some(StructuralInputTarget::QueryVal);
+            app.focused_pane = FocusedPane::Controls;
+        }
+        KeyCode::Char('s') if app.active_tab == app::ActiveTab::StructuralGrep => {
+            app.run_structural_query();
+        }
+        KeyCode::Char('r') if app.active_tab == app::ActiveTab::StructuralGrep => {
+            app.structural_input_target = Some(StructuralInputTarget::ReplaceTo);
+            app.focused_pane = FocusedPane::Controls;
+        }
+        KeyCode::Char('c') if app.active_tab == app::ActiveTab::StructuralGrep => {
+            app.clear_structural_inputs();
+        }
+        _ => {}
+    }
 
     Ok(KeyAction::None)
 }

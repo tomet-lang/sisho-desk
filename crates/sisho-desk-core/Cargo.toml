@@ -7,14 +7,14 @@ description       = "Core library for sisho-desk interactive desk."
 publish           = false
 
 [dependencies]
-tomet-config      = { workspace = true }
-tomet-indexer     = { workspace = true }
-tomet-load-config = { workspace = true }
+tomet-config           = { workspace = true }
 tomet-convert-markdown = { workspace = true }
-tomet-printer     = { workspace = true }
-tomet-transform   = { workspace = true }
-tomet-vault       = { workspace = true }
-tomet-workspace   = { workspace = true }
+tomet-indexer          = { workspace = true }
+tomet-load-config      = { workspace = true }
+tomet-printer          = { workspace = true }
+tomet-transform        = { workspace = true }
+tomet-vault            = { workspace = true }
+tomet-workspace        = { workspace = true }
 #--- Crates.io ---
 anyhow = { workspace = true }
 

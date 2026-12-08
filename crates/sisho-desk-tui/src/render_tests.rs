@@ -288,7 +288,10 @@ fn switcher_hint_and_modal_render_when_context_is_present() {
     let screen_with_hint = screen_of(140, 40, |frame| {
         ui::draw_with_switcher(frame, &mut app, &switcher);
     });
-    assert!(screen_with_hint.contains("[x] Switch"), "{screen_with_hint}");
+    assert!(
+        screen_with_hint.contains("[x] Switch"),
+        "{screen_with_hint}"
+    );
 
     switcher.open();
     let screen_modal = screen_of(140, 40, |frame| {
