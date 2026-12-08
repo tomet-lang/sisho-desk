@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "sisho-desk"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -945,7 +945,7 @@ dependencies = [
 
 [[package]]
 name = "sisho-desk-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "tomet-config",
@@ -961,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "sisho-desk-tui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "crossterm",

@@ -1,0 +1,46 @@
+::kind(changelog)
+
+::id(changelog-0-1-1)
+
+::export(type: commonmark, path: docs/changelog/0.1.1.md)
+
+::meta(
+  lang: en
+)
+
+@comment[Generated from tmtroot/changelog/0.1.1.tmt. Edit that, then `tomet-convert .`.]
+
+=[ 0.1.1 ]
+
+Released on 2026-12-08.
+
+==[ Features ]
+
+- @strong[tomet]: follow tomet v0.6.0 and tomet-convert v0.1.1
+- @strong[tui]: integrate two-layer tool switcher modal
+- @strong[tui]: adopt shared sisho-tui chrome and blue-violet theme
+- @strong[tui]: show .ctmt files, line numbers, contextual controls and a help popup
+- @strong[cli]: disclose extension metadata via sisho-sdk --sisho-extension-info
+- @strong[desk]: initial implementation of sisho-desk extension
+
+==[ Fixes ]
+
+- @strong[deps]: lock sisho-sdk to its git source
+
+==[ Other ]
+
+- format workspace
+- read Markdown through tomet-convert-markdown
+- @strong[lock]: update Cargo.lock for sisho-sdk and sisho-tui
+- migrate schemas to 0.1.0 and update tomet deps
+- @strong[schema]: flatten tmtroot/schema directory and sync catasto@1.0.0.blueprint.ctmt
+- @strong[deps]: follow tomet 115afe91, sync commonfiles, and update flake.lock
+- follow tomet b87a2c62, update catasto, and update flake.lock
+- follow tomet main (File, declarations, vault.config.tmt)
+- @strong[deps]: take tomet 35e1ba52 (.ctmt scanning), in Cargo.lock and flake.lock together
+- take the common files through catasto, and the Nix CI from commonfiles
+- @strong[deps]: take tomet 1d7923be, and the writ vocabulary through catasto
+- @strong[deps]: update Cargo.lock for jobserver-gate
+- @strong[github]: build sisho-desk and push to cachix
+- @strong[crates]: split sisho-desk-core into core and tui layers
+- drop the parity script that needed sisho tui
