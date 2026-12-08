@@ -1,0 +1,20 @@
+::kind(shelf)
+
+book {
+  title: "sisho-desk docs"
+  lang:  en
+  dest:  dist
+}
+
+build {
+  base:  "/sisho-desk"
+  kinds: ("*", "!config", "!index", "!blueprint", "!vocabulary")
+}
+
+ui.markers {
+  enable:        true
+  strikethrough: true
+
+  custom {
+    fire: icon(flame, color: "#f97316")
+} }
